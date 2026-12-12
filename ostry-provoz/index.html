@@ -438,6 +438,7 @@ body.observer-mode #home>div:has(#progressTable) .table-wrap:after{content:"Zele
 #editionLists .edition-list{padding-block:5px}
 #editionLists .edition-list[open]{padding-bottom:12px}
 </style>
+<link rel="stylesheet" href="rocnik.css">
 </head>
 <body>
 <main id="unitReportWeb"></main><div class="layout">
@@ -503,13 +504,19 @@ body.observer-mode #home>div:has(#progressTable) .table-wrap:after{content:"Zele
       <button type="button" class="soft" id="editionLoad">Načíst ročníky</button>
       <p id="editionMessage" class="muted" role="status"></p>
       <form id="editionEditor" hidden>
-        <p class="muted" id="editionStageHint"></p>
+        <div class="edition-summary">
+          <div class="edition-overline">Přehled ročníku</div>
+          <div id="editionReadiness"></div>
+          <p class="muted" id="editionStageHint"></p>
+          <p id="editionWarnings" role="status"></p>
+        </div>
+        <div class="edition-actions"><button class="soft" type="submit">Uložit ročník</button><button id="editionStart" class="primary" type="submit" hidden>Start soutěže</button><span id="editionPending" role="status"></span></div>
         <p><a id="editionProgressLink" href="prubeh.html" hidden>Přejít k průběhu ročníku</a></p>
         <div class="field"><label for="editionSelect">Ročník k úpravě</label><select id="editionSelect"></select></div>
         <div class="edition-row">
           <div class="field"><label for="editionYear">Rok</label><input id="editionYear" type="number" min="2000" max="2100" required></div>
           <div class="field"><label for="editionName">Název</label><input id="editionName" maxlength="120" required></div>
-          <div class="field"><label for="editionStatus">Stav</label><select id="editionStatus"><option value="preparation">Příprava</option><option value="active" hidden>Probíhá soutěž</option><option value="archived">Archiv přípravy</option></select></div>
+          <div class="field"><label for="editionStatus">Stav</label><select id="editionStatus"><option value="preparation">Příprava</option><option value="active" hidden>Probíhá soutěž</option><option value="archived">Archivováno</option></select></div>
         </div>
         <details class="panel edition-list">
           <summary>Termín a sraz jednotek</summary>
@@ -544,7 +551,6 @@ body.observer-mode #home>div:has(#progressTable) .table-wrap:after{content:"Zele
             <div id="editionAccessQr" aria-label="QR kód soukromého odkazu" role="img"></div>
           </div>
         </section>
-        <div class="edition-actions"><button class="primary" type="submit">Uložit ročník</button><button id="editionStart" class="soft" type="submit" hidden>Start soutěže</button></div>
       </form>
     </fieldset>
   </div>
@@ -617,34 +623,17 @@ for(const id of ["sidebarAppVersion","dashboardAppVersion"]){
  const target=document.getElementById(id);
  if(target)target.textContent=APP_VERSION;
 }
-/* Jednorázové vyčištění místních dat ostré verze po nasazení. */
-try {
-  const productionWipeMarker = "hasicskaRevueProductionLocalWipeOnceV1";
-  if (!localStorage.getItem(productionWipeMarker)) {
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const key = localStorage.key(i);
-      if (key && key.startsWith("hasicskaRevue") && key !== productionWipeMarker) {
-        localStorage.removeItem(key);
-      }
-    }
-    localStorage.setItem(productionWipeMarker, "1");
-  }
-} catch (e) {
-  console.warn("Jednorázové vymazání místních dat se nepodařilo dokončit.", e);
-}
-
-
 const stations=["Čerpání studny – Klepačov","Technický slalom – Staré Blansko","Dopravní nehoda osobního auta","Transport osoby – kostel sv. Martina","Pohotovost na zbrojnici","Záchrana tonoucího – Salmův mlýn","Požár lesního porostu – Bahňák","Kvíz – hasička Klepačov"];
 const units=["Klepačov","Olešná","Těchov","Lažánky + Horní Lhota","Obůrka","Dolní Lhota","Spešov","Olomučany"];
 const stationDetails=[
  {where:"Klepačov, Na Milíři 107",task:"Vyčerpat studnu hlubokou 20 metrů vlastními prostředky. Pokud vybavení chybí, vyžádat si ho například přes KOPIS.",needs:"Stojatý ejektor, hasičská káď, plachta, vozík; bečka 1 m³ a ejektor budou pod plachtou.",reviewer:"Petr Trojan",guarantor:"Viči",sms:"TP-Čerpání; Blansko - Klepačov, Na milíři 107; zatopené podzemní prostory, přístup pouze přes kontrolní šachtu"},
  {where:"Točna, ulice Nádraží, Staré Blansko",task:"Slalom s vozidlem (zohlednit DA/CAS), vázání savic, proudnice a koštěte, vytažení vyvázané věci na most a výměna řetězu motorové pily.",needs:"Kužely, lana, dvě savice s košem, koště, motorová pila z hasičky. Klíče: Ing. Radek Gajdošík, 516 775 150.",reviewer:"Libor Čermák a Martin Baštář",guarantor:"Standa",sms:"DN-úklid, Blansko, Brněnská 37"},
  {where:"Blansko, Brněnská 37",task:"Tři zranění: řidič připoutaný, zakloněná hlava, při příjezdu nedýchá a dveře nejdou otevřít. Spolujezdec má odřeniny, po vyproštění upadá do bezvědomí a potřebuje KPR. Třetí osoba je mimo vozidlo, v šoku, komunikuje a má zlomenou nohu.",needs:"Vozidlo, stan s plachtami, osvětlení/topidlo a figuranti.",reviewer:"Andula",guarantor:"Doďa",sms:"DN-VYPR, Blansko, Brněnská 37, DN OA"},
- {where:"Kostel sv. Martina, Komenského 406/10, Blansko",task:"Transport zraněné osoby z věže kostela. Figurant pod horními schody po pádu, vyhozené koleno a rameno. Zafixovat zranění a transportovat osobu na místo předání ZZS.",needs:"Figurant a vybavení pro ošetření a transport. Kontakt na kostel: Vendy Zachovalová, 774 276 256.",reviewer:"Tomáš Khýr a Martina Sládková",guarantor:"Doďa",sms:"MU-evakuace, Blansko, Komenského 10, oznamovatel u silnice"},
+ {where:"Kostel sv. Martina, Komenského 406/10, Blansko",task:"Transport zraněné osoby z věže kostela. Figurant pod horními schody po pádu, vyhozené koleno a rameno. Zafixovat zranění a transportovat osobu na místo předání ZZS.",needs:"Figurant a vybavení pro ošetření a transport.",reviewer:"Tomáš Khýr a Martina Sládková",guarantor:"Doďa",sms:"MU-evakuace, Blansko, Komenského 10, oznamovatel u silnice"},
  {where:"Přestávka po stanovišti 4 – kostel sv. Martina",task:"Po dokončení transportu osoby (stanoviště 4) má jednotka přibližně 30 minut volno. Pohotovost se ukončí automaticky, jakmile jednotka zahájí stanoviště 6 – záchranu tonoucího. Není potřeba vyplňovat hodnocení.",needs:"Bez hodnocení – přestávka"},
  {where:"Blansko, Mlýnská 22",task:"Vyprostit z vody barel/figurínu asi 5 metrů od břehu. Následuje nácvik KPR včetně AED, přibližně 15 minut se střídáním všech účastníků.",needs:"Barel/figurína, stan, deka/podložka, ohřívák, stůl a lavice.",reviewer:"ČČK",guarantor:"Lubomír Rek",sms:"ZOZ-Voda, Blansko, Mlýnská 22, záchrana tonoucího"},
  {where:"Olomučany Bahňák u lávky výpusti",task:"Požár lesa označený páskou na protějším svahu. Požár se rychle šíří, žádat další jednotky. Spadlé vodiče VN: požádat KOPIS o vypnutí; po pěti minutách přijde potvrzení. Důraz na průzkum. Bez CAS: nasát a výstřik; s CAS: výstřik a doplnění dle volby.",needs:"Vytyčovací páska a vybavení dle scénáře.",reviewer:"Tomáš Radiměřský",guarantor:"Viči",sms:"P-Pole; Olomučany, č.ev. 173, u Bahnaku, P stráně, neví rozsah"},
- {where:"Hasička Klepačov",task:"Tři testy: 15 otázek pro velitele, 15 pro strojníka a 15 pro hasiče. Časový limit 15 minut.",needs:"Konkrétní otázky a klíč odpovědí je potřeba doplnit.",reviewer:"Lubomír Rek",guarantor:"Lubomír Rek",sms:"ZOZ-Zaval, Blansko, Dlouhá 194, vyproštění zraněné osoby"}
+ {where:"Hasička Klepačov",task:"Tři testy: 15 otázek pro velitele, 15 pro strojníka a 15 pro hasiče. Časový limit 20 minut.",needs:"Konkrétní otázky a klíč odpovědí je potřeba doplnit.",reviewer:"Lubomír Rek",guarantor:"Lubomír Rek",sms:"ZOZ-Zaval, Blansko, Dlouhá 194, vyproštění zraněné osoby"}
 ];
 if(new URLSearchParams(location.search).get("reset")==="1"){localStorage.removeItem("hasicskaRevueRecords");localStorage.removeItem("hasicskaRevueStartStations");localStorage.removeItem("hasicskaRevueAutoCompletedStation1Units");history.replaceState(null,"",location.pathname)}
 const lastGoodServerSnapshot=(()=>{try{const value=JSON.parse(localStorage.getItem("hasicskaRevueLastGoodServerSnapshot")||"null");return value&&value.schema===1?value:null}catch(e){return null}})();
@@ -1104,7 +1093,7 @@ async function quizGet(params={}){
 async function quizPost(payload){
  if(payload.action==="submit"&&participantQuizYear)payload={...payload,quizYear:participantQuizYear};
  const u=quizApiUrl();
- const r=await fetch(u,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify(payload),redirect:"follow"});
+ const r=await fetch(u,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify(payload),redirect:"follow",signal:AbortSignal.timeout(25000)});
  if(!r.ok)throw new Error("Server vrátil "+r.status);return await r.json();
 }
 function quizStatus(message,isError=false){const n=el("quizOrganizerStatus");if(n){n.textContent=message;n.style.background=isError?"#fff0f0":"#eef5fb";n.style.color=isError?"#a32121":"#284b6b"}}
@@ -1386,10 +1375,19 @@ async function quizLoadQuestions(){
  }catch(e){el("quizQuestionArea").textContent="Otázky se nepodařilo načíst: "+(e&&e.message||String(e))+". Zkontroluj připojení a zkus kvíz zahájit znovu.";return false}
 }
 const quizDraftKey="hasicskaQuizDraft:"+quizTokenFromUrl;
+let quizAttemptId = "", quizSending = false;
+function quizLockFields(locked) {
+ el("quizParticipantUnit").disabled = locked;
+ el("quizPerson").readOnly = locked;
+ el("quizRole").disabled = locked;
+}
+function quizFreezeAnswers(locked) {
+ for (const input of el("quizQuestionArea").querySelectorAll('input[type="radio"]')) input.disabled = locked;
+}
 function quizSaveDraft(){
  if(!quizStartedAt)return;
  const answers=[...el("quizQuestionArea").querySelectorAll('input:checked')].map(x=>[x.name,x.value]);
- try{localStorage.setItem(quizDraftKey,JSON.stringify({startedAt:quizStartedAt,name:el("quizPerson").value,role:el("quizRole").value,unit:el("quizParticipantUnit").value,html:el("quizQuestionArea").innerHTML,answers}));}catch(e){}
+ try{localStorage.setItem(quizDraftKey,JSON.stringify({startedAt:quizStartedAt,attemptId:quizAttemptId,name:el("quizPerson").value,role:el("quizRole").value,unit:el("quizParticipantUnit").value,html:el("quizQuestionArea").innerHTML,answers}));}catch(e){}
 }
 function quizStartTimer(){
  if(quizTicker)clearInterval(quizTicker);
@@ -1401,8 +1399,29 @@ function quizRestoreDraft(){
  if(!d?.startedAt||!d.name||!d.role||!d.html?.includes("quizq"))return false;
  el("quizPerson").value=d.name;el("quizRole").value=d.role;
  el("quizParticipantUnit").value=d.unit;
+ quizAttemptId=d.attemptId || crypto.randomUUID();
+ quizLockFields(true);
  el("quizPerson").readOnly=true;el("quizRole").disabled=true;el("quizBegin").classList.add("hidden");el("quizSubmit").classList.remove("hidden");el("quizSubmit").disabled=false;
- el("quizQuestionArea").innerHTML=d.html;
+ // Rebuild stored questions with text nodes only. Never mount arbitrary cached markup.
+ const restored = new DOMParser().parseFromString(d.html,"text/html");
+ const panels = [...restored.querySelectorAll("div.panel")];
+ const area = el("quizQuestionArea");
+ area.replaceChildren();
+ for(const entry of panels) {
+  const block=document.createElement("div"), heading=document.createElement("p");
+  block.className="panel"; block.style.cssText="margin:12px 0;padding:14px";
+  const bold=document.createElement("strong");
+  bold.textContent=entry.querySelector("p")?.textContent || "";
+  heading.append(bold);block.append(heading);
+  for(const field of entry.querySelectorAll("label.quiz-option")) {
+   const radio=field.querySelector("input");
+   if(!radio || !/^quizq[0-9]+$/.test(radio.name) || !/^[0-2]$/.test(radio.value))continue;
+   const label=document.createElement("label"), input=document.createElement("input");
+   label.className="quiz-option";input.type="radio";input.name=radio.name;input.value=radio.value;
+   label.append(input,field.textContent);block.append(label);
+  }
+  area.append(block);
+ }
  (d.answers||[]).forEach(a=>{const x=[...el("quizQuestionArea").querySelectorAll('input[type="radio"]')].find(x=>x.name===a[0]&&x.value===a[1]);if(x)x.checked=true});
  quizStartedAt=d.startedAt;el("quizParticipantState").textContent="Rozpracovaný kvíz byl obnoven. Časový limit pokračuje.";quizStartTimer();return true;
 }
@@ -1440,8 +1459,8 @@ async function quizBegin(){
   el("quizParticipantState").textContent=missingUnit?"Vyber svou jednotku.":"Vyplň jméno a vyber roli.";
   return;
  }
- quizStartedAt=Date.now();el("quizBegin").classList.add("hidden");el("quizSubmit").classList.remove("hidden");el("quizSubmit").disabled=true;el("quizPerson").readOnly=true;el("quizRole").disabled=true;el("quizQuestionArea").innerHTML='<p class="muted">Načítám otázky…</p>';el("quizParticipantState").textContent="Kvíz byl zahájen. Časový limit je 20 minut.";
- const questionsLoaded=await quizLoadQuestions();if(!questionsLoaded){quizStartedAt=0;el("quizPerson").readOnly=false;el("quizRole").disabled=false;el("quizBegin").classList.remove("hidden");el("quizBegin").textContent="Zkusit znovu";el("quizSubmit").classList.add("hidden");el("quizSubmit").disabled=true;el("quizParticipantState").textContent="Kvíz nebyl spuštěn, protože se nepodařilo načíst otázky. Odpovědi zatím nelze odevzdat.";return}el("quizSubmit").disabled=false;
+ quizAttemptId=crypto.randomUUID();quizLockFields(true);quizStartedAt=Date.now();el("quizBegin").classList.add("hidden");el("quizSubmit").classList.remove("hidden");el("quizSubmit").disabled=true;el("quizPerson").readOnly=true;el("quizRole").disabled=true;el("quizQuestionArea").innerHTML='<p class="muted">Načítám otázky…</p>';el("quizParticipantState").textContent="Kvíz byl zahájen. Časový limit je 20 minut.";
+ const questionsLoaded=await quizLoadQuestions();if(!questionsLoaded){quizLockFields(false);quizStartedAt=0;el("quizPerson").readOnly=false;el("quizRole").disabled=false;el("quizBegin").classList.remove("hidden");el("quizBegin").textContent="Zkusit znovu";el("quizSubmit").classList.add("hidden");el("quizSubmit").disabled=true;el("quizParticipantState").textContent="Kvíz nebyl spuštěn, protože se nepodařilo načíst otázky. Odpovědi zatím nelze odevzdat.";return}el("quizSubmit").disabled=false;
  quizSaveDraft();quizStartTimer();
 }
 function quizRenderParticipantResult(x){
@@ -1449,7 +1468,9 @@ function quizRenderParticipantResult(x){
  return '<div class="panel" style="margin-top:16px;padding:18px"><h2 style="margin-top:0">Výsledek tvého kvízu</h2><p style="font-size:30px;font-weight:850;margin:8px 0;color:var(--navy)">'+Number(x.correct||0)+' / '+Number(x.total||0)+' správně · '+pct+' %</p><div class="progress"><span style="width:'+pct+'%"></span></div><h3>'+escaped(evaluation.headline)+'</h3><p>'+escaped(evaluation.body)+'</p><p>'+escaped(evaluation.advice)+'</p>'+(wrong.length?'<h3>Chybné odpovědi</h3><ul>'+wrong.map(w=>'<li>'+escaped(w)+'</li>').join("")+'</ul>':'<p class="muted">Nemáš evidované žádné chybné odpovědi.</p>')+'<p class="muted">Výsledek byl uložen. Děkujeme za vyplnění kvízu.</p></div>';
 }
 async function quizSubmit(timeout=false){
- if(!quizStartedAt)return;
+ if(!quizStartedAt||quizSending)return;
+ const expired=Date.now()-quizStartedAt>=1200000;
+ if(expired){timeout=true;quizFreezeAnswers(true);}
  const all=[...el("quizQuestionArea").querySelectorAll('input[type="radio"]')];
  const questionNames=[...new Set(all.map(x=>x.name))];
  const unanswered=questionNames.map((name,i)=>({name,number:i+1})).filter(x=>!all.some(r=>r.name===x.name&&r.checked));
@@ -1461,16 +1482,24 @@ async function quizSubmit(timeout=false){
  if(quizTicker)clearInterval(quizTicker);
  const q=el("quizQuestionArea").querySelectorAll('input[type="radio"]:checked');
  const answers=[...q].map(x=>({question:Number(x.name.replace("quizq","")),answer:Number(x.value)}));
- quizSaveDraft();el("quizSubmit").disabled=true;el("quizSubmitStatus").classList.remove("hidden");el("quizSubmitStatus").textContent="Odesílám odpovědi…";
+ quizSending=true;quizFreezeAnswers(true);quizSaveDraft();el("quizSubmit").disabled=true;el("quizSubmitStatus").classList.remove("hidden");el("quizSubmitStatus").textContent="Odesílám odpovědi…";
  try{
   const selectedUnit=el("quizParticipantUnit").value;
   const name=el("quizPerson").value.trim(),role=el("quizRole").value;
-  const out=await quizPost({action:"submit",token:quizTokenFromUrl,unit:selectedUnit,name,role,answers,durationSeconds:Math.min(1200,Math.round((Date.now()-quizStartedAt)/1000))});
+  const out=await quizPost({action:"submit",attemptId:quizAttemptId,token:quizTokenFromUrl,unit:selectedUnit,name,role,answers,durationSeconds:Math.min(1200,Math.round((Date.now()-quizStartedAt)/1000))});
   if(!out.ok)throw new Error(out.error||"Server odmítl odpovědi.");
-  localStorage.removeItem(quizDraftKey);localStorage.setItem("hasicskaQuizSubmitted:"+quizTokenFromUrl,"1");el("quizSubmitStatus").classList.add("hidden");
+  quizStartedAt=0;
+  try {localStorage.removeItem(quizDraftKey);localStorage.setItem("hasicskaQuizSubmitted:"+quizTokenFromUrl,"1");} catch {}
+  el("quizSubmitStatus").classList.add("hidden");
   el("quizParticipantForm").classList.add("hidden");
   el("quizParticipantState").innerHTML=quizRenderParticipantResult(out);
- }catch(e){el("quizSubmitStatus").classList.remove("hidden");el("quizSubmitStatus").textContent=e.message||"Odeslání se nezdařilo. Kontaktuj hodnotitele a ověř uložení.";el("quizSubmit").disabled=false;if(/již kvíz|již.*odevzdal|už.*odevzdal/i.test(String(e.message||""))){el("quizPerson").readOnly=false;el("quizSubmitStatus").textContent+=" Oprav jméno nahoře ve formuláři a potom odpovědi znovu odešli.";el("quizPerson").scrollIntoView({behavior:"smooth",block:"center"});el("quizPerson").focus();el("quizPerson").select();el("quizPerson").addEventListener("input",quizSaveDraft,{once:true});}}
+ }catch(e){
+  const timeLeft=Date.now()-quizStartedAt<1200000;
+  if(timeLeft) {quizFreezeAnswers(false);quizStartTimer();}
+  else el("quizTimer").textContent="Čas vypršel. Odpovědi jsou uzamčené.";
+  el("quizSubmitStatus").classList.remove("hidden");
+  el("quizSubmitStatus").textContent=(e.message||"Odeslání se nezdařilo.")+" Odpovědi zůstaly ve formuláři. Zkus odevzdat znovu.";
+  el("quizSubmit").disabled=false;if(/již kvíz|již.*odevzdal|už.*odevzdal/i.test(String(e.message||""))){el("quizPerson").readOnly=false;el("quizSubmitStatus").textContent+=" Oprav jméno nahoře ve formuláři a potom odpovědi znovu odešli.";el("quizPerson").scrollIntoView({behavior:"smooth",block:"center"});el("quizPerson").focus();el("quizPerson").select();el("quizPerson").addEventListener("input",quizSaveDraft,{once:true});}} finally {quizSending=false;}
 }
 el("quizQuestionArea").addEventListener("change",quizSaveDraft);
 if(el("quizActiveUnit")){quizFillUnits();el("quizActivate").onclick=quizActivate;el("quizClose").onclick=quizClose;

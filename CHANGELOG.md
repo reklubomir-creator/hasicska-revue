@@ -1,5 +1,14 @@
 # Změny Hasičské revue
 
+## 1.1.0-beta.26 — 2026-12-12
+
+- Pořadatel před startem vidí připravenost ročníku. Start ukládá i právě rozepsané výjezdové zprávy. Souběžnou změnu jiného pořadatele musí nejprve zkontrolovat.
+- Vedení vidí, kdo čeká na další stanoviště a jak dlouho. Pozorovatel má přehled pro čtení. Pohotovost se nehodnotí.
+- Hodnotitel může opravit vlastní záznam. Průchod se nezapočte dvakrát a původní časy zůstanou zachované.
+- Kvíz po obnovení stránky naváže na časový limit 20 minut. Opakované odeslání stejného pokusu nevytvoří druhý výsledek. Počty odevzdaných testů se zobrazují zvlášť za původní jednotky.
+- Výsledky lze seskupit podle jednotek či stanovišť, vyhledat chybějící hodnocení, uložit do CSV a vytisknout na A4. Nevyplněné hodnocení se odlišuje od nuly.
+- Z popisu stanoviště jsme odstranili osobní kontakt. Testy kontrolují i celý simulovaný ročník od přípravy po archivaci.
+
 ## 1.1.0-beta.25 — 2026-11-26
 
 - Pozorovatel před startem vidí termín, místo konání a informace o srazu stejně jako jednotky.

@@ -20,7 +20,7 @@
     });
     if (!response.ok) throw new Error("Server je nedostupný.");
     const data = await response.json();
-    if (!data.ok) throw new Error(data.error);
+    if (!data.ok) throw Object.assign(new Error(data.error),{code:data.code});
     return data;
   }
 
@@ -33,11 +33,16 @@
   function render() {
     const stationFilter = el("stationFilter").value;
     const unitFilter = el("unitFilter").value;
+    const stateFilter = el("stateFilter").value;
+    renderStats(stationFilter);
+    renderHistory(stationFilter,unitFilter);
     const gates = el("gates");
+    const gateCount = overview.gates.filter(g => g.canOpen && (!stationFilter || stationFilter === g.stationId)).length;
+    el("gatePanel").querySelector("summary").textContent = "Uvolnění stanovišť" + (gateCount ? " (" + gateCount + ")" : "");
     gates.replaceChildren();
     el("gatePanel").hidden = overview.organizer || overview.status !== "active" || !overview.gates.length;
     if (!el("gatePanel").hidden) {
-      for (const gate of overview.gates) {
+      for (const gate of [...overview.gates].sort((a,b) => Number(b.canOpen) - Number(a.canOpen))) {
         if (stationFilter && stationFilter !== gate.stationId) continue;
         const station = overview.stations.find(item => item.id === gate.stationId);
         const row = document.createElement("article");
@@ -48,6 +53,7 @@
           : gate.unitName ? (gate.canOpen ? "Dokončeno · " : "Obsazeno · ") + gate.unitName : "Stanoviště čeká na otevření.";
         row.append(title, detail);
         if (gate.canOpen) {
+          row.className = "ready-card";
           const button = document.createElement("button");
           button.textContent = gate.unitId ? "Můžeme poslat novou jednotku" : "Otevřít volné stanoviště";
           button.onclick = async () => {
@@ -56,6 +62,7 @@
             button.disabled = true;
             try {
               await api("openEditionStation",{stationId:gate.stationId,unitId:gate.unitId});
+              el("message").textContent = station.name + " · Stanoviště uvolněno.";
             } catch (error) {
               el("message").textContent = error.message;
             } finally {
@@ -74,12 +81,20 @@
     for (const unit of overview.units) {
       const station = overview.stations.find(item => item.id === unit.stationId);
       if (unitFilter && unit.id !== unitFilter) continue;
-      if (stationFilter && station?.id !== stationFilter && !unit.delayed.includes(stationFilter)) continue;
+      if (stateFilter && unit.state !== stateFilter) continue;
+      if (stationFilter && station?.id !== stationFilter && unit.waitingFor !== stationFilter && !unit.delayed.includes(stationFilter)) continue;
       const row = document.createElement("article");
       const name = document.createElement("strong");
       name.textContent = unit.name;
       const detail = document.createElement("p");
-      detail.textContent = [states[unit.state],station?.name].filter(Boolean).join(" · ");
+      row.dataset.state = unit.state;
+      const state = unit.quizCounts ? "Probíhá kvíz" : states[unit.state];
+      detail.append(label("span",state,"state-tag"));
+      if (station) detail.append(" ",station.name);
+      if (overview.organizer && unit.waitingFor) {
+        const target = overview.stations.find(s => s.id === unit.waitingFor);
+        if (target) detail.append(" ",target.name,unit.waitingSince ? " · od " + time(unit.waitingSince) : "");
+      }
       detail.classList.toggle("evaluating",unit.state === "evaluating");
       row.append(name,detail);
       if (overview.observer && station?.location) {
@@ -100,23 +115,37 @@
       if (overview.organizer || (overview.observer && unit.remaining !== null)) {
         const progress = document.createElement("p");
         const completed = unit.completed.length ? unit.completed.join(", ") : "zatím žádné";
-        progress.textContent = "Absolvováno " + completed + ". Zbývá " + unit.remaining + ".";
+        const done = unit.completed.length;
+        progress.className = "course-progress";
+        const meter = document.createElement("progress");
+        meter.max = Math.max(1,done + unit.remaining);
+        meter.value = done;
+        meter.setAttribute("aria-label","Absolvovaná soutěžní stanoviště");
+        progress.append(meter," ",done + " / " + (done + unit.remaining));
         row.append(progress);
+        if (done || unit.delayed.length) {
+          const info = document.createElement("details");
+          info.append(label("summary","Absolvovaná stanoviště"),label("p",completed));
+          row.append(info);
+        }
+        if (unit.delayed.length) row.append(label("p","Chybí dodatečné hodnocení · " +
+          unit.delayed.map(id => overview.stations.find(s => s.id === id)?.name).join(", "),"attention"));
       }
       const available = !overview.organizer && !overview.observer && overview.status === "active" ? [station, ...unit.delayed.map(id => overview.stations.find(item => item.id === id))] : [];
       for (const choice of available.filter(Boolean)) {
         if (stationFilter && choice.id !== stationFilter) continue;
-        if (choice.kind === "standby" && !unit.arrivedAt) continue;
+        if (choice.kind === "standby" && !unit.arrivedAt && unit.state === "paused") continue;
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = choice.id !== unit.stationId ? "Dodatečně vyhodnotit · " + choice.name
-          : choice.kind === "standby" ? "Ukončit pohotovost" : choice.kind === "quiz" ? "Spravovat kvíz" : "Otevřít hodnocení";
+          : choice.kind === "standby" ? (unit.arrivedAt ? "Ukončit pohotovost" : "Příjezd na zbrojnici") : choice.kind === "quiz" ? "Spravovat kvíz" : "Otevřít hodnocení";
         button.onclick = () => open(unit, choice);
         row.append(button);
       }
       list.append(row);
     }
-    if (!list.children.length) list.textContent = "Žádné jednotky pro vybraný filtr.";
+    el("unitsTitle").textContent = "Jednotky (" + list.children.length + ")";
+    if (!list.children.length) list.textContent = stationFilter || stateFilter || unitFilter ? "Žádné jednotky pro vybraný filtr." : "Nyní nečeká žádná jednotka.";
   }
 
   async function sendNotice(details) {
@@ -170,64 +199,99 @@
     sendNotice({unitId:el("noticeRecipient").value,text});
   };
 
-  let finalData;
-  const finalUnitSelect = el("finalUnit");
-  const finalRows = el("finalAssessmentRows");
-
-  function renderFinalAssessment() {
-    finalRows.replaceChildren();
-    const unit = finalData?.units.find(item => item.id === finalUnitSelect.value);
-    if (!unit) return;
-    const title = document.createElement("h3");
-    title.textContent = unit.name;
-    finalRows.append(title);
-    if (unit.sharedName) {
-      const shared = document.createElement("p");
-      shared.className = "muted";
-      shared.textContent = "Společný průjezd: " + unit.sharedName;
-      finalRows.append(shared);
-    }
-    for (const assessment of unit.assessments) {
-      const row = document.createElement("article");
-      const title = document.createElement("strong");
-      title.textContent = assessment.name;
-      const detail = document.createElement("p");
-      row.append(title,detail);
-      if (assessment.kind === "quiz") {
-        detail.textContent = assessment.percentage === null ? "Výsledek kvízu chybí." : "Výsledek: " + assessment.percentage + " %";
-      } else {
-        detail.textContent = assessment.result || (assessment.completed ? "Průchod potvrzen, hodnocení chybí." : "Bez hodnocení.");
-        if (assessment.notes) {
-          const notes = document.createElement("p");
-          notes.textContent = assessment.notes;
-          row.append(notes);
-        }
+  const reports = editionReports(api, text => { el("message").textContent = text; });
+  const time = stamp => new Date(stamp).toLocaleTimeString("cs-CZ",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Prague"});
+  const label = (tag,text,cls = "") => {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    node.className = cls;
+    return node;
+  };
+  function renderStats(stationFilter) {
+    const stats = el("totals");
+    stats.hidden = !overview.organizer && !overview.observer || overview.status === "preparation";
+    stats.replaceChildren();
+    if (!stats.hidden) {
+      const units = overview.units;
+      const count = (...keys) => units.filter(item => keys.includes(item.state)).length;
+      const total = units.reduce((n,u) => n + u.completed.length,0);
+      const maximum = units.reduce((n,u) => n + u.remaining,total);
+      for (const [text,number] of [["Na cestě",count("enroute")],["Čeká na přesun",count("waiting")],
+        ["V cíli",count("finished") + " / " + units.length],["Průchody", total + " / " + maximum]]) {
+        const card = document.createElement("div");
+        card.append(label("span",text),label("strong",number));
+        stats.append(card);
       }
-      finalRows.append(row);
+    }
+    const board = el("stationRows");
+    board.replaceChildren();
+    el("stationBoard").hidden = !overview.organizer || overview.status !== "active";
+    if (!el("stationBoard").hidden) {
+      for (const gate of overview.gates) {
+        if (stationFilter && gate.stationId !== stationFilter) continue;
+        const station = overview.stations.find(item => item.id === gate.stationId);
+        const unit = overview.units.find(u => u.id === gate.unitId);
+        const ready = gate.ready ? "Volné pro další jednotku" : !unit ? "Čeká na otevření" :
+          unit.stationId !== station.id ? "Dokončeno, čeká na uvolnění" : states[unit.state];
+        const card = document.createElement("article");
+        card.append(label("strong",station.name), label("p",[gate.unitName,ready].filter(Boolean).join(" · ")));
+        if (gate.waiting?.length) card.append(label("p","Na přesun čeká " + gate.waiting.join(", "),"attention"));
+        board.append(card);
+      }
     }
   }
 
-  el("loadFinalAssessments").onclick = async () => {
-    if (busy) return;
-    busy = true;
-    try {
-      finalData = await api("readEditionFinalAssessments");
-      options(finalUnitSelect,"Vyber původní jednotku",finalData.units);
-      if (!finalUnitSelect.value && finalData.units.length) finalUnitSelect.value = finalData.units[0].id;
-      el("finalUnitField").hidden = false;
-      renderFinalAssessment();
-    } catch (error) { el("message").textContent = error.message; }
-    finally { busy = false; }
-  };
-  finalUnitSelect.onchange = renderFinalAssessment;
+  function renderHistory(stationFilter,unitFilter) {
+    const history = el("reviewHistory");
+    const reviews = (overview.reviews || []).filter(r => (!stationFilter || stationFilter === r.stationId) && (!unitFilter || unitFilter === r.unitId));
+    history.hidden = !reviews.length || overview.organizer || observer;
+    const rows = el("reviewRows");
+    rows.replaceChildren();
+    if (history.hidden) return;
+    history.querySelector("summary").textContent = "Uložená hodnocení (" + reviews.length + ")";
+    for (const review of reviews) {
+      const station = overview.stations.find(s => s.id === review.stationId);
+      const reviewer = overview.reviewers.find(r => r.id === review.reviewerId);
+      const card = document.createElement("article");
+      card.append(label("strong",review.unitName + " · " + station.name),label("p",review.result),
+        label("p",review.notes,"report-notes"),label("p",[reviewer?.name,time(review.completedAt)].filter(Boolean).join(" · "),"muted"));
+      if (reviewer && overview.status === "active") {
+        const edit = label("button","Upravit zápis","secondary");
+        edit.type = "button";
+        edit.onclick = () => open({id:review.unitId,name:review.unitName,delayed:[]},station,review);
+        card.append(edit);
+      }
+      rows.append(card);
+    }
+  }
+
+  function showQuizCounts(unit) {
+    const counts = unit?.quizCounts || [];
+    const panel = el("editionQuizCounts");
+    panel.replaceChildren();
+    if (!counts.length) return;
+    panel.append(label("strong","Odevzdané kvízy"));
+    for (const group of counts) panel.append(label("p",group.name + " · " + group.submitted));
+  }
+
+  function syncStatus(ok) {
+    const field = el("syncProgress");
+    field.textContent = ok ? "Aktualizováno v " + new Date().toLocaleTimeString("cs-CZ") :
+      "Spojení přerušeno. Zobrazené údaje mohou být starší.";
+    field.classList.toggle("attention",!ok);
+  }
 
   function showOverview(data) {
+    syncStatus(true);
     const signature = JSON.stringify(data);
     if (overviewSignature === signature) return;
     const first = !overview;
     overviewSignature = signature;
     overview = data;
-    if (first) el("gatePanel").open = !data.organizer;
+    if (first) el("gatePanel").open = !data.organizer && (data.gates.length === 1 || data.gates.some(gate => gate.canOpen));
+    document.body.dataset.role = data.organizer ? "lead" : observer ? "observer" : "review";
+    el("progressTitle").textContent = observer ? "Pozorovatel" : !data.organizer ? "Hodnocení stanoviště" :
+      data.status === "archived" ? "Archiv ročníku" : "Průběh soutěže";
     el("edition").textContent = data.edition;
     const preparation = data.observer ? data.preparation : null;
     el("observerPreparation").hidden = !preparation;
@@ -247,7 +311,14 @@
       el("observerPreparationTitle").textContent = Object.values(fields).some(Boolean)
         ? "Informace před startem" : "Pořadatel zatím nezveřejnil údaje o akci.";
     }
-    el("finalAssessments").hidden = !data.organizer || data.status === "preparation";
+    reports.show(data);
+    options(el("stateFilter"),"Všechny stavy",Object.entries(states).map(([id,name]) => ({id,name})));
+    for (const option of el("stateFilter").options) {
+      option.hidden = Boolean(option.value && !data.units.some(u => u.state === option.value) && !option.selected);
+    }
+    el("stateFilter").parentElement.hidden = data.status === "preparation";
+    el("stationFilter").parentElement.hidden = data.status === "preparation";
+    if (selected) showQuizCounts(data.units.find(unit => unit.id === selected.unitId));
     options(el("stationFilter"),"Všechna dostupná stanoviště",data.stations);
     options(el("unitFilter"),"Všechny dostupné jednotky",data.units);
     el("overview").hidden = Boolean(selected);
@@ -255,22 +326,40 @@
     renderOrganization(data);
   }
 
+  let refreshNeeded = false;
+  let mutation = 0;
   async function refresh() {
-    if (!login || reading || busy || document.hidden) return;
+    if (!login || document.hidden) return;
+    if (reading) { refreshNeeded = true; return; }
+    if (busy) return;
+    const version = mutation;
     reading = true;
     const session = login;
     try {
       const data = await api(readAction, {}, session);
-      if (login === session) {
+      if (login === session && version === mutation) {
         showOverview(data);
       }
     } catch (error) {
-      if (login === session && !selected) el("message").textContent = error.message;
-    } finally { reading = false; }
+      if (login === session && error.code === "EDITION_CLOSED") {
+        if (selected) {
+          stopDictation();
+          selected = null;
+          el("assessment").hidden = true;
+        }
+        el("switchEdition").click();
+        el("message").textContent = error.message;
+      } else if (login === session) syncStatus(false);
+    } finally {
+      reading = false;
+      if (refreshNeeded) { refreshNeeded = false; refresh(); }
+    }
   }
 
-  function open(unit, station) {
+  function open(unit, station, review = null) {
     selected = { unitId:unit.id, stationId:station.id, arrived:Boolean(unit.arrivedAt) };
+    if (review) selected.replaceSubmissionId = review.submissionId;
+    el("saveReview").textContent = review ? "Uložit opravu" : "Uložit hodnocení";
     const delayed = unit.delayed.includes(station.id);
     const passes = ["standby","quiz"].includes(station.kind);
     el("overview").hidden = true;
@@ -281,9 +370,14 @@
     el("reviewer").parentElement.hidden = passes;
     el("reviewer").required = !passes;
     el("reviewer").disabled = false;
-    el("start").hidden = delayed || passes;
+    if (review) {
+      el("reviewer").value = review.reviewerId;
+      el("reviewer").disabled = true;
+    }
+    el("start").hidden = delayed || passes || Boolean(review);
+    el("standbyArrival").hidden = station.kind !== "standby" || selected.arrived;
     el("start").textContent = unit.arrivedAt ? "Zahájit hodnocení" : "Potvrdit příjezd a zahájit hodnocení";
-    el("assessmentFields").hidden = !delayed;
+    el("assessmentFields").hidden = !delayed && !review;
     el("editionQuiz").hidden = station.kind !== "quiz";
     el("startEditionQuiz").hidden = false;
     el("startEditionQuiz").textContent = unit.arrivedAt ? "Otevřít kvíz a zobrazit QR" : "Potvrdit příjezd a otevřít kvíz";
@@ -297,17 +391,20 @@
       : "Potvrdit průchod stanovištěm";
     el("message").textContent = "";
     el("dictationStatus").textContent = "";
-    loadDraft();
+    showQuizCounts(unit);
+    loadDraft(review);
+    el("progressTitle").scrollIntoView({block:"start"});
     if (selected.arrived && !delayed && !passes && el("reviewer").value) beginAssessment();
   }
 
-  function loadDraft() {
+  function loadDraft(review = null) {
     draftKey = "hasicskaRevueEditionDraft:" + JSON.stringify([login.year, selected.unitId, selected.stationId, el("reviewer").value]);
+    if (review) draftKey += ":edit:" + review.submissionId;
     submission = null;
     let draft;
     try { draft = JSON.parse(localStorage.getItem(draftKey)); } catch (error) {}
-    el("notes").value = draft?.notes || "";
-    const result = resultOptions.find(option => option.value === draft?.result) || resultOptions[0];
+    el("notes").value = draft?.notes ?? review?.notes ?? "";
+    const result = resultOptions.find(option => option.value === (draft?.result ?? review?.result)) || resultOptions[0];
     result.checked = true;
     submission = draft?.submission || null;
     el("draftStatus").textContent = draft ? "Koncept obnoven." : "";
@@ -325,6 +422,7 @@
   async function update(action, extra = {}) {
     if (busy) return false;
     busy = true;
+    mutation++;
     el("assessment").inert = true;
     el("message").textContent = "Ukládám…";
     try {
@@ -345,6 +443,7 @@
     selected = null;
     el("assessment").hidden = true;
     el("overview").hidden = false;
+    el("overview").scrollIntoView({block:"nearest"});
     refresh();
   }
 
@@ -429,7 +528,7 @@
       login = session;
       el("login").hidden = true;
       el("credential").value = "";
-      el("edition").focus();
+      el("edition").focus({preventScroll:true});
       el("message").textContent = "";
     } catch (error) {
       el("message").textContent = error.message;
@@ -441,22 +540,30 @@
     overview = null;
     overviewSignature = null;
     pendingNotice = null;
-    finalData = null;
-    finalRows.replaceChildren();
-    el("finalUnitField").hidden = true;
-    el("finalAssessments").open = false;
+    reports.reset();
+    for (const id of ["units","gates","reviewRows","stationRows","reviewer","stationFilter","unitFilter","stateFilter","noticeRecipient"]) {
+      el(id).replaceChildren();
+    }
+    el("notes").value = "";
+    el("editionQuizQr").replaceChildren();
+    el("editionQuizLink").removeAttribute("href");
+    el("reviewHistory").open = el("stationBoard").open = false;
+    delete document.body.dataset.role;
     el("noticeText").value = "";
     el("overview").hidden = true;
     el("message").textContent = "";
     el("login").hidden = false;
     el("year").focus();
   };
+  el("stateFilter").onchange = render;
+  el("reloadProgress").onclick = refresh;
+  window.addEventListener("offline", () => syncStatus(false));
   el("stationFilter").onchange = render;
   el("unitFilter").onchange = render;
   el("reviewer").onchange = () => {
     stopDictation();
     loadDraft();
-    if (selected.arrived && !el("start").hidden) beginAssessment();
+    if (selected.arrived && !el("start").hidden && el("reviewer").value) beginAssessment();
   };
   const resultOptions = [...document.querySelectorAll('input[name="assessmentResult"]')];
   function selectedResult() {
@@ -472,7 +579,7 @@
       el("start").hidden = true;
       el("assessmentFields").hidden = false;
       el("passage").hidden = overview.stations.find(station => station.id === selected.stationId)?.kind !== "studna";
-      el("notes").focus();
+      el("notes").focus({preventScroll:true});
     }
   }
   el("start").onclick = beginAssessment;
@@ -481,6 +588,7 @@
     busy = true;
     el("assessment").inert = true;
     try {
+      mutation++;
       return await api(action,{...selected,...payload});
     } catch (error) {
       el("message").textContent = error.message;
@@ -504,22 +612,38 @@
     el("startEditionQuiz").hidden = true;
     el("closeEditionQuiz").hidden = false;
     el("message").textContent = "Kvíz je otevřený. Účastníci mohou načíst QR kód.";
+    refresh();
   };
   el("closeEditionQuiz").onclick = async () => {
-    if (!confirm("Uzavřít příjem odpovědí a dokončit stanoviště?")) return;
+    const counts = overview.units.find(unit => unit.id === selected.unitId)?.quizCounts || [];
+    const skipped = counts.filter(group => !group.submitted).map(group => group.name);
+    const warning = skipped.length ? "Bez odpovědí · " + skipped.join(", ") + ". " : "";
+    if (!confirm(warning + "Uzavřít příjem odpovědí a dokončit stanoviště?")) return;
     let result = await editionQuizAction("closeEditionQuiz");
     if (result?.needsConfirmation) {
       if (!confirm("Zatím nikdo neodevzdal odpovědi. Dokončit stanoviště bez výsledku?")) return;
       result = await editionQuizAction("closeEditionQuiz",{confirmEmpty:true});
     }
     if (!result) return;
+    el("gatePanel").open = true;
     closeAssessment();
     el("message").textContent = result.summary.map(item => item.unit + " · " +
       (item.percentage === null ? "bez odevzdaného kvízu" : item.percentage + " %")).join(" | ");
   };
+  el("standbyArrival").onclick = async () => {
+    if (await update("confirmEditionStandbyArrival")) {
+      el("standbyArrival").hidden = true;
+      el("passage").hidden = false;
+      el("message").textContent = "Příjezd potvrzen. Jednotka je na pohotovosti.";
+    }
+  };
   el("passage").onclick = async () => {
+    if (recognition) { recognition.stop(); return; }
     if (el("reviewer").required && !el("reviewer").reportValidity()) return;
-    if (await update("completeEditionPassage")) closeAssessment();
+    if (await update("completeEditionPassage")) {
+      el("gatePanel").open = true;
+      closeAssessment();
+    }
   };
   el("assessment").onsubmit = async event => {
     event.preventDefault();
@@ -536,7 +660,8 @@
         const savedDraft = JSON.parse(localStorage.getItem(draftKey));
         if (savedDraft?.submission === submission) localStorage.removeItem(draftKey);
       } catch (error) {}
-      el("gatePanel").open = true;
+      if (!selected.replaceSubmissionId) el("gatePanel").open = true;
+      el("message").textContent = selected.replaceSubmissionId ? "Oprava uložena. Průchod se nezměnil." : "Hodnocení uloženo.";
       closeAssessment();
     }
   };

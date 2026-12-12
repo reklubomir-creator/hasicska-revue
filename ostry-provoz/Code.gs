@@ -436,7 +436,7 @@ function getSheet(name = SHEET_RESULTS) {
   let sh = ss.getSheetByName(name);
   if (!sh) {
     sh = ss.insertSheet(name);
-    sh.appendRow(['Datum','Jednotka','Jméno','Role','Počet otázek','Správně','Úspěšnost (%)','Délka (s)','Chybné odpovědi','Token relace','Odpovědi']);
+    sh.appendRow(['Datum','Jednotka','Jméno','Role','Počet otázek','Správně','Úspěšnost (%)','Délka (s)','Chybné odpovědi','Token relace','Odpovědi',...(name === EDITION_QUIZ_RESULTS ? ['Pokus ID'] : [])]);
   }
   return sh;
 }
@@ -1073,7 +1073,7 @@ function competitionEditions_(data) {
       edition.draw.length !== competing.length)) {
     return {ok:false,error:'Před zahájením přiřaď každé jednotce startovní stanoviště.'};
   }
-  if (previous?.status === 'active' ||
+  if (previous?.activatedAt || previous?.status === 'active' ||
       (previous?.status === 'archived' && editionProgressRows_(editionProgressSheet_(false), edition.year).some(entry => entry.unitId !== '@dispatch'))) {
     const sameConfiguration = Object.keys(edition).every(key =>
       key === 'status' || JSON.stringify(edition[key]) === JSON.stringify(previous[key] ?? (key === 'merges' ? [] : ['startsAt','venue','meetingPlace'].includes(key) ? '' : undefined)));
@@ -1093,6 +1093,34 @@ function competitionEditions_(data) {
   }
   if (previous?.activatedAt || edition.status === 'active') {
     edition.activatedAt = previous?.activatedAt || Date.now();
+  }
+  // Validate the entire change set under the same lock as the edition revision.
+  // Never publish the start until the messages have been written.
+  if (data.dispatchChanges !== undefined) {
+    const changes = data.dispatchChanges;
+    if (!Array.isArray(changes) || changes.length > edition.stations.length ||
+        (previous?.status === 'archived' && changes.length)) return {ok:false,error:'Neplatné změny výjezdových zpráv.'};
+    if (changes.length) {
+      const progressSheet = editionProgressSheet_(false);
+      const entries = editionProgressRows_(progressSheet, edition.year);
+      const seen = new Set();
+      const writes = [];
+      for (const change of changes) {
+        const station = edition.stations.find(item => item.id === change?.stationId);
+        if (!station || seen.has(station.id) || typeof change.message !== 'string' || change.message.trim().length > 800) {
+          return {ok:false,error:'Zkontroluj stanoviště a délku výjezdové zprávy.'};
+        }
+        seen.add(station.id);
+        const prior = entries.find(entry => entry.unitId === '@dispatch' && entry.stationId === station.id);
+        const message = change.message.trim();
+        if ((prior?.message || '') === message) continue;
+        if ((prior?.message || '') !== change.expectedMessage) {
+          return {ok:false,error:'Výjezdová zpráva pro ' + station.name + ' se mezitím změnila. Rozpracovaný text zůstává ve formuláři.'};
+        }
+        writes.push({entry:{unitId:'@dispatch',stationId:station.id,message},prior});
+      }
+      for (const write of writes) saveEditionProgressEntry_(progressSheet,edition.year,write.entry,write.prior);
+    }
   }
   const payload = JSON.stringify(edition);
   const revision = Utilities.getUuid();
@@ -1280,7 +1308,7 @@ function editionProgressRows_(sheet, year) {
 
 function editionCommandTime_(entries) {
   return entries.reduce((now, entry) => Math.max(now,(entry.at || 0) + 1,
-    (entry.completedAt || 0) + 1,(entry.releasedAt || 0) + 1,(entry.pause?.endedAt || 0) + 1),Date.now());
+    (entry.completedAt || 0) + 1,(entry.assessedAt || 0) + 1,(entry.scoredAt || 0) + 1,(entry.releasedAt || 0) + 1,(entry.pause?.endedAt || 0) + 1),Date.now());
 }
 
 function editionPauseEnd_(entry) {
@@ -1426,6 +1454,21 @@ function readEditionObserver_(data) {
     }),gates:[],reviewers:[],pauses:[]};
 }
 
+// Read the quiz sheet once per request. A token belongs to exactly one visit.
+function editionQuizGroups_() {
+  const sh = spreadsheet_().getSheetByName(EDITION_QUIZ_RESULTS);
+  const groups = new Map();
+  if (sh && sh.getLastRow() > 1) {
+    for (const row of sh.getRange(2,1,sh.getLastRow()-1,10).getValues()) {
+      if (!row[9]) continue;
+      const key = row[9] + ':' + row[1];
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(row);
+    }
+  }
+  return (token,id) => groups.get(token + ':unit:' + id) || [];
+}
+
 function editionFinalAssessments_(data, edition, sheet, entries) {
   if (data.action === 'saveEditionMemberQuiz') {
     const unit = edition.units.find(item => item.id === data.unitId);
@@ -1437,10 +1480,14 @@ function editionFinalAssessments_(data, edition, sheet, entries) {
     }
     const key = '@quiz:' + unit.id;
     const previous = entries.find(entry => entry.unitId === key && entry.stationId === station.id);
+    const team = competitionUnits_(edition).find(item => item.id === unit.id || item.unitIds?.includes(unit.id));
+    if (entries.some(item => item.unitId === team.id && item.stationId === station.id && item.quizToken)) {
+      return {ok:false,error:'Výsledek otevřeného nebo uzavřeného online kvízu nelze přepsat ručně.'};
+    }
     if ((previous?.percentage ?? null) !== data.expectedPercentage) {
       return {ok:false,error:'Výsledek se mezitím změnil. Načti závěrečná hodnocení znovu.'};
     }
-    saveEditionProgressEntry_(sheet,edition.year,{unitId:key,stationId:station.id,percentage:percentage},previous);
+    saveEditionProgressEntry_(sheet,edition.year,{unitId:key,stationId:station.id,percentage:percentage,scoredAt:editionCommandTime_(entries)},previous);
     return {ok:true};
   }
   const dispatch = editionDispatch_(edition,entries);
@@ -1449,18 +1496,25 @@ function editionFinalAssessments_(data, edition, sheet, entries) {
     for (const id of progress.unit.unitIds || [progress.unit.id]) operational.set(id,progress);
   }
   const stations = edition.stations.filter(station => station.kind !== 'standby');
-  return {ok:true,units:edition.units.map(unit => {
+  const responses = entries.some(entry => entry.quizToken && entry.completedAt) ? editionQuizGroups_() : () => [];
+  return {ok:true,edition:edition.name,year:edition.year,status:edition.status,units:edition.units.map(unit => {
     const progress = operational.get(unit.id);
     return {id:unit.id,name:unit.name,sharedName:progress.unit.id !== unit.id ? progress.unit.name : '',
       assessments:stations.map(station => {
+        const record = progress.records.get(station.id);
+        const base = {stationId:station.id,name:station.name,kind:station.kind,
+          completed:Boolean(record?.completedAt),completedAt:record?.completedAt || null};
         if (station.kind === 'quiz') {
           const quiz = entries.find(entry => entry.unitId === '@quiz:' + unit.id && entry.stationId === station.id);
-          return {stationId:station.id,name:station.name,kind:'quiz',percentage:quiz?.percentage ?? null};
+          const participants = record?.completedAt && record.quizToken ? responses(record.quizToken,unit.id).map(row => ({
+            name:String(row[2]).replace(/^name:/,''),role:row[3],total:row[4],correct:row[5],
+            percentage:row[6],seconds:row[7]
+          })) : [];
+          return {...base,percentage:quiz?.percentage ?? null,participants};
         }
-        const record = progress.records.get(station.id);
-        return {stationId:station.id,name:station.name,kind:station.kind,
-          result:record?.assessment?.result || '',notes:record?.assessment?.notes || '',
-          completed:Boolean(record?.completedAt)};
+        const reviewer = edition.reviewers.find(item => item.id === record?.assessment?.reviewerId);
+        return {...base,reviewer:reviewer?.name || '',result:record?.assessment?.result || '',
+          notes:record?.assessment?.notes || ''};
       })};
   })};
 }
@@ -1562,12 +1616,22 @@ function editionProgress_(data) {
   const dispatch = editionDispatch_(edition, entries);
   if (data.action === 'readEditionProgress') {
     const allowedIds = new Set(allowed.map(station => station.id));
+    const quizResponses = entries.some(entry => entry.quizToken && !entry.completedAt && allowedIds.has(entry.stationId))
+      ? editionQuizGroups_() : null;
     const units = competitionUnits_(edition).map(unit => {
       const progress = dispatch.units.get(unit.id);
       const delayed = allowed.filter(station => station.kind === 'studna' &&
         progress.records.get(station.id)?.completedAt && !progress.records.get(station.id)?.assessment);
       if (!organizer && !allowedIds.has(progress.station?.id) && !delayed.length) return null;
+      const quiz = progress.station?.kind === 'quiz' && allowedIds.has(progress.station.id)
+        ? progress.records.get(progress.station.id) : null;
+      const waiting = organizer && progress.state === 'waiting' ? progress.route[progress.position] : null;
+      const last = waiting && progress.records.get(progress.route[progress.position - 1]?.id);
       return {id:unit.id, name:unit.name, state:progress.state,
+        ...(waiting ? {waitingFor:waiting.id,waitingSince:last?.completedAt || null} : {}),
+        ...(quiz?.quizToken && quizResponses ? {quizCounts:(unit.unitIds || [unit.id]).map(id => ({
+          name:edition.units.find(item => item.id === id).name,submitted:quizResponses(quiz.quizToken,id).length
+        }))} : {}),
         stationId:allowedIds.has(progress.station?.id) ? progress.station.id : null,
         completed:organizer ? progress.completed.map(station => station.name) : [],
         remaining:organizer ? progress.remaining : null, delayed:delayed.map(station => station.id),
@@ -1581,12 +1645,18 @@ function editionProgress_(data) {
       const occupant = dispatch.units.get(gate.occupant);
       const completed = occupant?.records.get(station.id)?.completedAt;
       return {stationId:station.id, unitId:gate.occupant || '', unitName:occupant?.unit.name || '',
+        waiting:units.filter(item => item.waitingFor === station.id).map(item => item.name),
         ready:gate.ready, canOpen:!organizer && !gate.ready && (!occupant || Boolean(completed))};
     });
     const now = Date.now();
     const pauses = organizer ? entries.filter(entry => entry.pause && editionPauseEnd_(entry) > now)
       .map(entry => ({id:entry.id,unitId:entry.unitId,endsAt:entry.pause.endsAt,text:entry.pause.text})) : [];
+    const reviews = organizer ? [] : entries.filter(entry => entry.assessment && allowedIds.has(entry.stationId))
+      .map(entry => ({unitId:entry.unitId,stationId:entry.stationId,unitName:dispatch.units.get(entry.unitId)?.unit.name,
+        completedAt:entry.completedAt,...entry.assessment}));
+    const changedAt = organizer ? entries.reduce((latest,e) => Math.max(latest,e.assessedAt || 0,e.completedAt || 0,e.scoredAt || 0),0) : 0;
     return {ok:true,edition:edition.name, status:edition.status, organizer:organizer, units:units, gates:gates, pauses:pauses,
+      reviews,changedAt,
       stations:allowed.map(station => ({
         id:station.id,name:station.name,kind:station.kind,
         ...(organizer ? {location:station.location,dispatchMessage:entries.find(entry => entry.unitId === '@dispatch' &&
@@ -1621,6 +1691,15 @@ function editionProgress_(data) {
     return editionQuiz_(data,edition,station,unit,progress,entry,previous,sheet,entries,eventAt);
   }
 
+  if (data.action === 'confirmEditionStandbyArrival') {
+    if (!current || station.kind !== 'standby' || progress.pause) return denied;
+    if (!entry.arrivedAt) {
+      entry.receivedAt ||= eventAt;
+      entry.arrivedAt = eventAt;
+      saveEditionProgressEntry_(sheet,year,entry,previous);
+    }
+    return {ok:true};
+  }
   if (!reviewer && station.kind !== 'standby') return denied;
   if (data.action === 'saveEditionAssessment') {
     if (!['scored','studna'].includes(station.kind) || !reviewer ||
@@ -1632,13 +1711,19 @@ function editionProgress_(data) {
     const assessment = {reviewerId:reviewer.id,result:data.result,notes:data.notes,submissionId:data.submissionId};
     if (entry.assessment) {
       if (Object.keys(assessment).every(key => entry.assessment[key] === assessment[key])) return {ok:true};
-      return {ok:false,error:'Hodnocení už bylo potvrzeno.'};
+      if (data.replaceSubmissionId !== entry.assessment.submissionId || entry.assessment.reviewerId !== reviewer.id ||
+          assessment.submissionId === entry.assessment.submissionId) {
+        return {ok:false,error:'Hodnocení už bylo potvrzeno nebo se změnilo. Tvůj koncept zůstává uložený. Zkontroluj uložené zápisy.'};
+      }
+    } else if (data.replaceSubmissionId) {
+      return {ok:false,error:'Původní zápis se nepodařilo najít.'};
     }
     const delayed = station.kind === 'studna' && entry.completedAt;
-    if ((!current || entry.reviewerId !== reviewer.id) && !delayed) {
+    if (!entry.assessment && (!current || entry.reviewerId !== reviewer.id) && !delayed) {
       return {ok:false,error:'Nejprve zahaj hodnocení aktuálního stanoviště.'};
     }
     entry.assessment = assessment;
+    entry.assessedAt = eventAt;
     entry.completedAt ||= eventAt;
   } else if (data.action === 'startEditionAssessment') {
     if (!current || progress.pause || !reviewer || !['scored','studna'].includes(station.kind)) {
@@ -1850,7 +1935,7 @@ function doPost(e) {
     if (['acknowledgeUnitDispatch','acknowledgeUnitArrival'].includes(data.action)) return json(acknowledgeUnitDispatch_(data));
     if (data.action === 'readEditionObserver') return json(readEditionObserver_(data));
 
-    if (['readEditionProgress','startEditionAssessment','saveEditionAssessment','completeEditionPassage','openEditionStation','sendEditionNotice','saveEditionDispatchMessage','readEditionFinalAssessments','saveEditionMemberQuiz','startEditionQuiz','closeEditionQuiz'].includes(data.action)) {
+    if (['readEditionProgress','startEditionAssessment','saveEditionAssessment','completeEditionPassage','confirmEditionStandbyArrival','openEditionStation','sendEditionNotice','saveEditionDispatchMessage','readEditionFinalAssessments','saveEditionMemberQuiz','startEditionQuiz','closeEditionQuiz'].includes(data.action)) {
       return json(editionProgress_(data));
     }
 
@@ -2141,16 +2226,22 @@ function doPost(e) {
       // Server-side duplicate protection survives refresh, private browsing and new devices.
       const resultSheet=getSheet(active.members ? EDITION_QUIZ_RESULTS : SHEET_RESULTS);
       const lastRow=resultSheet.getLastRow();
+      const attemptId = active.members && typeof data.attemptId === 'string' &&
+        /^[a-f0-9-]{36}$/.test(data.attemptId) ? data.attemptId : '';
       if(lastRow>1){
-        const existing=resultSheet.getRange(2,2,lastRow-1,9).getValues();
+        const existing=resultSheet.getRange(2,2,lastRow-1,attemptId ? 11 : 9).getValues();
         const storedName=active.members ? "name:" + name : name;
         const normalizedName=storedName.toLocaleLowerCase('cs-CZ').replace(/\s+/g,' ');
-        const duplicate=existing.some(row=>
+        const duplicate=existing.find(row=>
           String(row[0]||'')===unit &&
           String(row[1]||'').trim().toLocaleLowerCase('cs-CZ').replace(/\s+/g,' ')===normalizedName &&
           String(row[2]||'')===role &&
           String(row[8]||'')===active.token
         );
+        if(duplicate && attemptId && duplicate[10] === attemptId) {
+          return json({ok:true,correct:duplicate[4],total:duplicate[3],percentage:duplicate[5],
+            wrongAnswers:JSON.parse(duplicate[7] || '[]')});
+        }
         if(duplicate)return json({ok:false,error:'Tento účastník již kvíz v aktuální relaci odevzdal.'});
       }
 
@@ -2206,7 +2297,8 @@ function doPost(e) {
         duration,
         JSON.stringify(wrong),
         active.token,
-        JSON.stringify(byQuestion)
+        JSON.stringify(byQuestion),
+        ...(attemptId ? [attemptId] : [])
       ]);
 
       return json({ok:true,correct:correct,total:total,percentage:percentage,wrongAnswers:wrong});

@@ -34,11 +34,65 @@
   let contactEditor;
   let drawFeedback = "";
   let savedDispatch = new Map();
+  let dispatchLoading = false;
+  const readiness = el("editionReadiness");
+
+  function reviewSetup() {
+    if (!draft || !readiness) return;
+    const teams = competingUnits();
+    const seen = new Set(), occupied = new Set();
+    for (const row of draft.draw) {
+      if (!row.unitId || !row.stationId || seen.has(row.unitId) || occupied.has(row.stationId)) continue;
+      seen.add(row.unitId);
+      occupied.add(row.stationId);
+    }
+    const scored = draft.stations.filter(station => ["scored","studna"].includes(station.kind));
+    const staffed = scored.filter(station => draft.reviewers.some(r => r.stationId === station.id && r.name?.trim()));
+    const missingTexts = draft.stations.filter(station => !(dispatchDrafts.get(station.id) ?? savedDispatch.get(station.id))?.trim());
+    const total = teams.length;
+    const fields = [
+      ["units","Soutěžní jednotky",total, null],
+      ["draw","Přiřazené starty",seen.size,total],
+      ["reviewers","S hodnotitelem",staffed.length,scored.length],
+      ["stations","Výjezdové SMS",draft.stations.length - missingTexts.length,draft.stations.length]
+    ];
+    readiness.replaceChildren();
+    for (const [key,label,count,all] of fields) {
+      if (key === "stations" && draft.status === "archived") continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      const top = document.createElement("span");
+      top.textContent = label;
+      const value = document.createElement("strong");
+      value.textContent = key === "stations" && dispatchLoading ? "…" :
+        all === null ? count : count + " / " + all;
+      button.append(top,value);
+      if (all != null && count < all) button.className = "incomplete";
+      button.onclick = () => {
+        const section = lists.querySelector('[data-list="' + key + '"]');
+        section.open = true;
+        section.querySelector("summary").focus();
+        section.scrollIntoView({block:"start"});
+      };
+      readiness.append(button);
+    }
+    el("editionPending").textContent = dispatchDrafts.size ? "Rozepsané SMS (" + dispatchDrafts.size +
+      ") se uloží s ročníkem." : dirty ? "Neuložené změny" : "";
+    const issues = [];
+    if (!total || seen.size !== total) issues.push("Zkontroluj starty všech jednotek.");
+    if (staffed.length !== scored.length) issues.push("Chybí hodnotitel pro " +
+      scored.filter(s => !staffed.includes(s)).map(s => s.name || "stanoviště bez názvu").join(", ") + ".");
+    if (!dispatchLoading && missingTexts.length) issues.push("Bez SMS · " +
+      missingTexts.map(s => s.name || "stanoviště bez názvu").join(", ") + ".");
+    el("editionWarnings").textContent = draft.status === "preparation" ? issues.join(" ") : "";
+    return issues;
+  }
   const dispatchDrafts = new Map();
 
   function setMessage(text, error = false) {
     message.textContent = text;
     message.style.color = error ? "#a32121" : "";
+    if (error) message.scrollIntoView({block:"nearest"});
   }
 
   function updateSelector() {
@@ -393,6 +447,10 @@
             setMessage("Nejprve uprav nebo odeber přiřazení této položky.", true);
             return;
           }
+          if (key === "stations") {
+            if (dispatchDrafts.has(item.id) && !confirm("Odebrat stanoviště i s rozepsanou zprávou?")) return;
+            dispatchDrafts.delete(item.id);
+          }
           draft[key].splice(index, 1);
           dirty = true;
           renderEditor();
@@ -436,16 +494,22 @@
       }
       lists.append(section);
     }
+    reviewSetup();
   }
 
   async function loadStationMessages(edition) {
+    dispatchLoading = true;
+    reviewSetup();
     try {
       const response = await quizPost({action:"readEditionProgress",credential:pin.value.trim(),year:edition.year});
-      if (draft !== edition || !response?.ok) return;
+      if (draft !== edition) return;
+      if (!response?.ok) throw new Error(response?.error);
       savedDispatch = new Map(response.stations.map(station => [station.id,station.dispatchMessage || ""]));
       for (const field of lists.querySelectorAll("[data-dispatch-station]")) renderStationMessage(field);
     } catch {
-      if (draft === edition) setMessage("Výjezdové zprávy se nepodařilo načíst.",true);
+      if (draft === edition) setMessage("Výjezdové zprávy se nepodařilo načíst. Zkus načíst ročník znovu.",true);
+    } finally {
+      if (draft === edition) { dispatchLoading = false; reviewSetup(); }
     }
   }
 
@@ -454,7 +518,8 @@
     if (block.hidden) return;
     block.replaceChildren();
     const stationId = block.dataset.dispatchStation;
-    if (!savedDispatch.has(stationId)) {
+    const persisted = editions.find(item => item.year === draft.year)?.stations.some(s => s.id === stationId);
+    if (persisted && !savedDispatch.has(stationId)) {
       block.textContent = draft.revision && draft.stations.some(station => station.id === stationId)
         ? "Výjezdová zpráva bude dostupná po načtení uloženého stanoviště." : "Pro výjezdovou zprávu nejdřív ulož stanoviště.";
       return;
@@ -463,13 +528,14 @@
     label.className = "field";
     const input = document.createElement("textarea");
     input.maxLength = 800;
-    input.value = dispatchDrafts.get(stationId) ?? savedDispatch.get(stationId);
+    input.value = dispatchDrafts.get(stationId) ?? savedDispatch.get(stationId) ?? "";
     const count = document.createElement("output");
     function updateCount() {
       count.textContent = input.value.length + " / 800 znaků";
     }
     input.oninput = () => {
-      dispatchDrafts.set(stationId,input.value);
+      if (input.value === (savedDispatch.get(stationId) || "")) dispatchDrafts.delete(stationId);
+      else dispatchDrafts.set(stationId,input.value);
       updateCount();
     };
     updateCount();
@@ -477,7 +543,8 @@
     const save = document.createElement("button");
     save.type = "button";
     save.className = "soft";
-    save.textContent = "Uložit výjezdovou zprávu";
+    save.textContent = persisted ? "Uložit výjezdovou zprávu" : "Uložit s ročníkem";
+    save.disabled = !persisted;
     save.onclick = async () => {
       if (busy) return;
       const message = input.value.trim();
@@ -487,6 +554,7 @@
       input.value = message;
       dispatchDrafts.delete(stationId);
       updateCount();
+      reviewSetup();
       setMessage("Výjezdová zpráva uložena.");
     };
     const station = draft.stations.find(item => item.id === stationId);
@@ -597,6 +665,7 @@
     draft.merges ||= [];
     drawFeedback = "";
     savedDispatch = new Map();
+    dispatchLoading = false;
     dispatchDrafts.clear();
     year.value = draft.year;
     year.readOnly = Boolean(draft.revision);
@@ -623,7 +692,7 @@
     updateSelector();
     renderEditor();
     hideAccessLink();
-    access.hidden = !edition?.units.length;
+    access.hidden = !edition?.units.length || draft.status === "archived";
     const eligible = competingUnits();
     populateOptions(accessUnit,eligible.map(unit => [unit.id,unit.name]),eligible[0]?.id);
     el("editionIssueAccess").disabled = edition?.status === "archived";
@@ -780,24 +849,35 @@
   };
   for (const field of [year, name, status, startsAt, venue, meetingPlace]) field.addEventListener("input", () => { dirty = true; });
 
+  editor.addEventListener("input",reviewSetup);
+  editor.addEventListener("change",reviewSetup);
   editor.onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
     const start = event.submitter === el("editionStart");
-    if (start && !confirm("Spustit soutěž a zobrazit jednotkám jejich první stanoviště?")) return;
+    if (contactEditor) { setMessage("Dokonči nebo zruš rozpracovanou změnu kontaktu.",true); return; }
+    const issues = reviewSetup();
+    if (start && dispatchLoading) { setMessage("Počkej na načtení výjezdových zpráv.",true); return; }
+    if (start && !confirm([...issues,"Spustit soutěž a zobrazit jednotkám jejich první stanoviště?"].join("\n"))) return;
+    if (!start && status.value === "archived" && draft.status !== "archived" &&
+        !confirm("Archivací se uzavře přístup jednotek a hodnotitelů. Archivovat ročník?")) return;
     const edition = { ...draft, year: Number(year.value), name: name.value, status: start ? "active" : status.value,
       startsAt: startsAt.value, venue: venue.value, meetingPlace: meetingPlace.value };
-    const response = await request("saveCompetitionEdition", { edition, expectedRevision: draft.revision });
+    const dispatchChanges = [...dispatchDrafts].map(([stationId,message]) => ({
+      stationId,message,expectedMessage:savedDispatch.get(stationId) || ""
+    }));
+    const response = await request("saveCompetitionEdition", { edition, dispatchChanges, expectedRevision: draft.revision });
     if (!response) return;
     editions = editions.filter(item => item.year !== response.edition.year);
     editions.push(response.edition);
     editions.sort((a, b) => b.year - a.year);
     openEdition(response.edition);
     setMessage(start ? "Soutěž spuštěna. Jednotky vidí své první stanoviště." : "Ročník uložen.");
+    if (start) el("editionProgressLink").focus();
   };
 
   window.addEventListener("beforeunload", event => {
-    if (dirty || dispatchDrafts.size) event.preventDefault();
+    if (dirty || dispatchDrafts.size || contactEditor) event.preventDefault();
   });
 })();
 

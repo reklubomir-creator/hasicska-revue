@@ -1,0 +1,73 @@
+/* Příprava ročníku */
+body.demo-edition-only :is(.main>.top,.edition-fieldset>legend,#editionPin,.field:has(>#editionPin),#editionLoad) { display:none!important }
+body.demo-edition-only .main { padding:0; max-width:76rem }
+body.demo-edition-only #editionAdmin>.panel { background:transparent; padding:0; box-shadow:none; border:none }
+body.demo-edition-only #editionMessage { margin:0 0 .45rem; font-size:.92rem }
+body.demo-edition-only #editionMessage:empty { display:none }
+#editionAdmin { color:#132e4a; font:1rem/1.45 system-ui,sans-serif; overflow-wrap:anywhere; }
+#editionAdmin :is(input,textarea,select,button) { font-family:inherit; border-radius:.6rem; font-size:1rem }
+#editionAdmin :is(textarea,input,select) { max-width:100%; min-width:0; color:#152e47; border-color:#c3d1df }
+#editionAdmin select,.progress-view select { appearance:none; padding-right:2.2rem; background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%23102d4e' stroke-width='2' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right .65rem center no-repeat }
+#editionAdmin .edition-summary { background:#102d4e; color:white; padding:1.2rem 1.4rem; border-radius:.95rem }
+.edition-overline { font-size:1.25rem; font-weight:750; letter-spacing:-.02em }
+#editionReadiness { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:.85rem 0; gap:.65rem }
+#editionReadiness button { min-width:0; color:white; font-variant-numeric:tabular-nums; background:#1b3d60; text-align:left; border:1px solid #335575; padding:.7rem 1rem; line-height:1.35; }
+#editionReadiness button:hover,#editionReadiness button:focus-visible { background:#28517c; border-color:#9bb6cf }
+#editionReadiness button span { font-size:.9rem; color:#dce7f1; font-weight:550; display:block }
+#editionReadiness button strong { display:block; font-size:1.5rem; margin-top:.15rem }
+#editionReadiness .incomplete strong, #editionWarnings { color:#ffd390 }
+#editionAdmin #editionStageHint { color:#e1e9f1; font-size:.93rem; margin:0 }
+#editionWarnings { margin:.5rem 0 0; font-size:.9375rem; font-weight:650 }
+#editionWarnings:empty, #editionPending:empty, #editionEditor p:has(>#editionProgressLink[hidden]) { display:none }
+#editionAdmin .edition-actions { margin:.85rem 0 1rem; gap:.65rem; }
+#editionStart,#editionAdmin .primary { color:white; background:#af2b1e; padding:.75rem 1.3rem }
+#editionStart:hover { background:#8d2015 }
+#editionPending { font-size:.93rem; color:#804004; font-weight:650 }
+#editionAdmin .soft { background:#fff; border:1px solid #becddd; color:#163957 }
+#editionAdmin .soft:hover { background:#e9f1fa }
+#editionAdmin .field { font-weight:650; font-size:.93rem }
+#editionAdmin .field :is(input,select) { margin-top:.22rem }
+#editionAdmin label.field { display:grid; align-items:start; gap:.2rem }
+#editionAdmin .edition-list { background:white; border:1px solid #d5e0eb; box-shadow:none; border-radius:.8rem; padding:.35rem 1.1rem; margin:.6rem 0 }
+#editionAdmin .edition-list[open], #editionAdmin section.edition-list { padding-block: .4rem 1rem }
+#editionAdmin .edition-list summary { display:flex; min-height:3rem; font-weight:700; font-size:1rem }
+#editionAdmin .edition-list summary:before { order:2; margin-left:auto; font-size:1.4rem; font-weight:500; color:#445f78 }
+#editionAdmin .edition-row { gap:.7rem; margin-bottom:.85rem }
+#editionAdmin .edition-row + .edition-row { border-top:1px solid #dce5ee; padding-top:.9rem }
+#editionAdmin .edition-unit-contacts { background:#f2f6fa; padding:.8rem 1rem; font-size:.95rem }
+#editionAdmin .edition-unit-contacts button { margin:.3rem 0; }
+#editionAdmin .edition-unit-contacts output { font-size:.88rem; font-weight:600; margin-right:1rem }
+#editionAdmin .edition-unit-contacts textarea { padding:.65rem; min-height:5rem; font-size:1rem; width:100% }
+#editionAdmin .edition-unit-contacts li { margin:.3rem 0 .3rem 1rem }
+#editionAdmin .edition-merge { border-color:#d6e1ec; background:#f9fbfd }
+#editionAdmin :is(#editionRegistration,#editionAccess) { padding:1rem 1.2rem }
+#editionAdmin :is(#editionAccessQr img,#editionAccessQr canvas) { max-width:100%; height:auto; margin:1rem auto; }
+#editionAdmin #editionProgressLink { color:white; background:#153c64; padding:.8rem 1rem; display:inline-block; text-decoration:none; border-radius:.6rem; font-weight:650 }
+#editionAdmin :disabled { opacity:.8; cursor:default }
+@media(min-width:46rem) {
+  #editionEditor>.edition-row { grid-template-columns:minmax(7rem,1fr) minmax(12rem,4fr) minmax(10rem,1.3fr) }
+}
+@media(max-width:42rem) {
+  #editionAdmin .edition-summary { padding:1rem }
+  #editionReadiness { grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem }
+  #editionReadiness button { padding:.55rem .65rem }
+  #editionReadiness button span { font-size:.875rem }
+  #editionReadiness button strong { font-size:1.28rem }
+  #editionAdmin .edition-actions button { min-width:0; width:auto; flex:1 1 8rem; padding:.65rem .5rem; font-size:.95rem }
+  #editionAdmin .edition-list { padding-inline:.8rem }
+  #editionAdmin .edition-row { grid-template-columns:1fr; border:none }
+  #editionAdmin .edition-unit-contacts { padding:.6rem }
+}
+#editionAdmin .edition-list .dispatch-builder:not([open]) summary::before { content:"+" }
+#editionAdmin [data-list="stations"]>.edition-row>button { grid-row:1; grid-column:4 }
+@media(min-width:54rem) {
+  #editionAdmin [data-list="stations"]>.edition-row { grid-template-columns: minmax(0,1.35fr) minmax(0,1fr) minmax(0,1.25fr) auto; }
+  #editionAdmin [data-list="units"]>.edition-row { grid-template-columns:minmax(0,1fr) auto; }
+  #editionAdmin [data-list="units"]>.edition-row>button { grid-column:2; grid-row:1 }
+  #editionAdmin [data-list="units"]>.edition-row>small { grid-column:1/-1; }
+  #editionAdmin :is([data-list="reviewers"],[data-list="draw"])>.edition-row { grid-template-columns:1fr 1fr auto; }
+}
+@media(max-width:53.99rem) {
+  #editionAdmin [data-list="stations"]>.edition-row>button { grid-area:auto; }
+  #editionAdmin [data-list="stations"]>.edition-row { grid-template-columns:minmax(0,1fr); }
+}

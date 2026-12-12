@@ -7,10 +7,11 @@
 <title>Průběh ročníku · Hasičská revue</title>
 <script src="config.js" defer></script>
 <script src="qrcode.js" defer></script>
+<script src="vysledky.js" defer></script>
 <script src="prubeh.js" defer></script>
 <link rel="stylesheet" href="teren.css">
 </head>
-<body>
+<body class="progress-view">
 <header class="site-header"><div class="site-header-inner"><img src="jednotka-ikona-192.png" width="36" height="36" alt="">Hasičská revue</div></header>
 <main>
 <h1 id="progressTitle">Průběh ročníku</h1>
@@ -22,17 +23,20 @@
 <div class="actions"><button>Načíst ročník</button></div>
 </form>
 <p id="message" class="status-message" role="status"></p>
-<section id="overview" class="panel" hidden>
+<section id="overview" hidden>
 <div class="panel-heading"><h2 id="edition" tabindex="-1"></h2><button id="switchEdition" class="secondary" type="button">Změnit ročník</button></div>
-<section id="observerPreparation" aria-labelledby="observerPreparationTitle" hidden>
+<div class="sync-row"><span id="syncProgress" role="status"></span><button type="button" class="secondary" id="reloadProgress">Obnovit</button></div>
+<div id="totals" class="totals" hidden></div>
+<section class="panel" id="observerPreparation" aria-labelledby="observerPreparationTitle" hidden>
   <h3 id="observerPreparationTitle">Informace před startem</h3>
   <p id="observerEventWhen"></p>
   <p id="observerEventWhere"></p>
   <p id="observerMeeting"></p>
 </section>
-<div class="form-grid columns overview-filters">
+<div class="form-grid overview-filters">
 <label>Stanoviště <select id="stationFilter"></select></label>
 <label>Jednotka <select id="unitFilter"></select></label>
+<label>Stav <select id="stateFilter"></select></label>
 </div>
 <details id="organization" class="panel" hidden>
   <summary>Zprávy vedení</summary>
@@ -41,16 +45,29 @@
   <div class="actions"><button id="sendNotice" type="button">Odeslat zprávu</button></div>
   <div id="activePauses" class="result-list"></div>
 </details>
+<details id="stationBoard" class="panel" hidden><summary>Obsazení stanovišť</summary><div id="stationRows" class="result-list"></div></details>
 <details id="gatePanel" class="panel" hidden><summary>Uvolnění stanovišť</summary><p>Po dokončení hodnocení může hodnotitel potvrdit, že stanoviště přijme další jednotku. Teprve pak se čekající jednotce zobrazí pokyn k přesunu.</p><div id="gates" class="result-list"></div></details>
 <details id="finalAssessments" class="panel" hidden>
-  <summary>Závěrečná hodnocení po jednotkách</summary>
-  <div class="form-grid">
-    <button class="secondary" id="loadFinalAssessments" type="button">Načíst závěrečná hodnocení</button>
-    <label id="finalUnitField" hidden>Jednotka <select id="finalUnit"></select></label>
-    <div id="finalAssessmentRows" class="result-list"></div>
+  <summary>Výsledky a závěrečné hodnocení</summary>
+  <div class="report-setup">
+    <div class="actions"><button class="secondary" id="loadFinalAssessments" type="button">Obnovit hodnocení</button><p class="muted" id="reportStatus" role="status"></p></div>
+    <div id="reportControls" hidden>
+      <div class="form-grid overview-filters">
+        <label>Seskupit <select id="reportGroup"><option value="unit">Podle jednotek</option><option value="station">Podle stanovišť</option></select></label>
+        <label>Jednotka <select id="finalUnit"></select></label>
+        <label>Stanoviště <select id="finalStation"></select></label>
+      </div>
+      <div class="actions">
+        <label class="inline-check"><input id="reportMissing" type="checkbox"> Jen chybějící výsledky</label>
+        <button id="reportPrint" type="button">Tisk / PDF</button>
+        <button id="reportCsv" class="secondary" type="button">CSV pro Excel</button>
+      </div>
+    </div>
   </div>
+  <div id="finalAssessmentRows"></div>
 </details>
-<h3>Jednotky</h3>
+<details id="reviewHistory" class="panel" hidden><summary>Uložená hodnocení</summary><div id="reviewRows" class="result-list"></div></details>
+<h3 id="unitsTitle">Jednotky</h3>
 <div id="units" class="result-list"></div>
 </section>
 <form id="assessment" class="panel form-grid" hidden>
@@ -70,14 +87,16 @@
 <div class="actions"><button id="dictateNotes" class="secondary" type="button">🎙 Diktovat poznámku</button></div>
 <p id="dictationStatus" class="muted" role="status"></p>
 <p id="draftStatus" role="status"></p>
-<button type="submit">Uložit hodnocení</button>
+<button type="submit" id="saveReview">Uložit hodnocení</button>
 </div>
 <section id="editionQuiz" hidden>
 <button id="startEditionQuiz" type="button">Otevřít kvíz a zobrazit QR</button>
 <div id="editionQuizQr" style="width: min(100%, 240px); background: white; padding: 12px" hidden></div>
 <p><a id="editionQuizLink" target="_blank" rel="noopener" hidden>Otevřít účastnický kvíz</a></p>
+<div id="editionQuizCounts" class="status-message" role="status"></div>
 <button id="closeEditionQuiz" type="button" hidden>Uzavřít kvíz a uložit výsledky</button>
 </section>
+<button id="standbyArrival" type="button" hidden>Potvrdit příjezd na zbrojnici</button>
 <button id="passage" class="secondary" type="button" hidden>Potvrdit průchod</button>
 <button id="back" class="secondary" type="button">Zpět na přehled</button>
 </form>
